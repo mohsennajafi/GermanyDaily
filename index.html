@@ -149,6 +149,23 @@ select,input[type=number]{background:#0f172a;border:1px solid #475569;color:#fff
 
 /* ===== جمع اسم با مثال، لایتنر، تب متن (نسخهٔ ۴) ===== */
 .btn.danger{background:#dc2626}
+.btn.recording{background:var(--danger)!important;animation:pulse-rec 1.2s ease-in-out infinite}
+@keyframes pulse-rec{0%,100%{opacity:1}50%{opacity:.7}}
+.practice-box{margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid #334155}
+.tr-sample-text{background:#0f172a;border:1px solid #475569;border-radius:10px;padding:12px 14px;margin-top:8px;direction:ltr;text-align:left;line-height:1.75;font-size:1.05rem;color:#e2e8f0;white-space:pre-wrap}
+.tr-sample-text .sample-label{font-size:.75rem;color:var(--accent);margin-bottom:6px;display:block}
+.tr-sample-text .sample-actions{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap}
+.tr-sample-text .sample-actions button{flex:none;min-width:auto;padding:7px 12px;font-size:.8rem}
+.tr-compare{margin-top:10px;background:#0f172a;border:1px solid #475569;border-radius:10px;padding:12px 14px}
+.tr-compare h4{font-size:.85rem;color:var(--accent);margin-bottom:8px}
+.tr-compare .cmp-row{margin-bottom:10px}
+.tr-compare .cmp-label{font-size:.72rem;color:var(--muted);margin-bottom:3px}
+.tr-compare .cmp-text{direction:ltr;text-align:left;line-height:1.9;font-size:.98rem;word-break:break-word}
+.tr-compare .ok{background:rgba(34,197,94,.25);color:#86efac;border-radius:3px;padding:0 2px}
+.tr-compare .bad{background:rgba(239,68,68,.28);color:#fca5a5;border-radius:3px;padding:0 2px;text-decoration:line-through}
+.tr-compare .miss{background:rgba(251,191,36,.22);color:#fcd34d;border-radius:3px;padding:0 2px}
+.tr-compare .score{font-size:.9rem;margin-top:8px;color:var(--accent)}
+.tr-compare .score b{font-size:1.1rem}
 .example.pl-ex{border-right:3px solid #fbbf24}
 .example .lbl2{color:#fbbf24;font-size:.7rem;margin-bottom:3px}
 .leitner-boxes{display:flex;gap:6px;margin:12px 0}
@@ -221,11 +238,25 @@ select,input[type=number]{background:#0f172a;border:1px solid #475569;color:#fff
             <span>جهت ترجمه</span>
             <select id="tr-dir"><option value="de|fa">آلمانی ← فارسی</option><option value="fa|de">فارسی ← آلمانی</option></select>
           </div>
-          <textarea id="tr-input" class="tr-input" placeholder="متن آلمانی را بنویسید یا Paste کنید…" spellcheck="false"></textarea>
+
+          <!-- تمرین خواندن (حالت شنیداری) -->
+          <div class="practice-box">
+            <div class="settings-row" style="padding-top:0;margin-bottom:6px">
+              <span>تمرین خواندن</span>
+              <select id="tr-sample" style="max-width:58%">
+                <option value="">— انتخاب متن نمونه —</option>
+              </select>
+            </div>
+            <div id="tr-sample-text" class="tr-sample-text hidden"></div>
+            <div id="tr-compare" class="tr-compare hidden"></div>
+          </div>
+
+          <textarea id="tr-input" class="tr-input" placeholder="متن آلمانی را بنویسید، Paste کنید یا با میکروفون بخوانید…" spellcheck="false"></textarea>
           <div class="btn-row">
             <button class="btn" id="btn-tr-go">ترجمه و تحلیل</button>
             <button class="btn secondary" id="btn-tr-paste" style="flex:none;min-width:70px">Paste</button>
-            <button class="btn secondary" id="btn-tr-speak" style="flex:none;min-width:56px">🔊</button>
+            <button class="btn secondary" id="btn-tr-speak" style="flex:none;min-width:56px" title="تلفظ متن">🔊</button>
+            <button class="btn secondary" id="btn-tr-mic" style="flex:none;min-width:56px" title="دیکته با صدا — متن را بخوانید تا تایپ شود">🎤</button>
             <button class="btn secondary" id="btn-tr-clear" style="flex:none;min-width:56px">پاک</button>
           </div>
           <div id="tr-status" class="status hidden"></div>
@@ -614,6 +645,312 @@ select,input[type=number]{background:#0f172a;border:1px solid #475569;color:#fff
 
   // برخی مرورگرها صداها را دیرتر بارگذاری می‌کنند
   if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => { voicesReady = true; };
+
+  // ==================================================================
+  // دیکته / Speech-to-Text (حالت شنیداری تب متن)
+  // کاربر متن را می‌خواند → تایپ می‌شود → سپس می‌تواند ترجمه کند
+  // ==================================================================
+  GD._recog = null;
+  GD._recogActive = false;
+
+  GD.getSpeechLang = function () {
+    // اگر تمرین خواندن فعال است، همیشه آلمانی
+    if (GD._practiceTarget) return "de-DE";
+    const dir = (GD.$("tr-dir") && GD.$("tr-dir").value) || "de|fa";
+    return dir === "fa|de" ? "fa-IR" : "de-DE";
+  };
+
+  GD.stopDictation = function () {
+    const wasActive = GD._recogActive;
+    if (GD._recog) {
+      try { GD._recog.stop(); } catch (e) {}
+      try { GD._recog.abort(); } catch (e) {}
+    }
+    GD._recogActive = false;
+    const btn = GD.$("btn-tr-mic");
+    if (btn) {
+      btn.classList.remove("recording");
+      btn.textContent = "🎤";
+      btn.title = "دیکته با صدا — متن را بخوانید تا تایپ شود";
+    }
+    // onend ممکن است afterDictationEnd را صدا بزند؛ برای اطمینان یک بار اینجا هم چک می‌کنیم
+    if (wasActive) {
+      setTimeout(() => {
+        // فقط اگر onend هنوز آن را صدا نزده باشد
+        const st = GD.$("tr-status");
+        if (st && (!st.textContent || st.textContent.indexOf("دریافت") < 0)) {
+          GD.afterDictationEnd();
+        }
+      }, 200);
+    }
+  };
+
+  GD.startDictation = function () {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      alert("مرورگر شما از تشخیص گفتار پشتیبانی نمی‌کند.\nChrome یا Edge را امتحان کنید (با HTTPS یا localhost).");
+      return;
+    }
+    if (GD._recogActive) {
+      GD.stopDictation();
+      return;
+    }
+
+    // قطع TTS اگر در حال پخش است
+    if (window.speechSynthesis) speechSynthesis.cancel();
+
+    const recog = new SR();
+    GD._recog = recog;
+    recog.lang = GD.getSpeechLang();
+    recog.continuous = true;
+    recog.interimResults = true;
+    recog.maxAlternatives = 1;
+
+    let finalText = (GD.$("tr-input").value || "").replace(/\s+$/, "");
+    if (finalText && !/[\s\n]$/.test(finalText)) finalText += " ";
+
+    recog.onstart = () => {
+      GD._recogActive = true;
+      const btn = GD.$("btn-tr-mic");
+      if (btn) {
+        btn.classList.add("recording");
+        btn.textContent = "⏹";
+        btn.title = "توقف دیکته";
+      }
+      GD.trStatus("در حال گوش دادن… متن را بلند بخوانید (دوباره بزنید برای توقف)", false);
+    };
+
+    recog.onresult = (ev) => {
+      let interim = "";
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const r = ev.results[i];
+        if (r.isFinal) {
+          finalText += r[0].transcript + " ";
+        } else {
+          interim += r[0].transcript;
+        }
+      }
+      const ta = GD.$("tr-input");
+      if (ta) {
+        ta.value = (finalText + interim).trimStart();
+        // اسکرول به انتهای متن
+        ta.scrollTop = ta.scrollHeight;
+      }
+    };
+
+    recog.onerror = (ev) => {
+      console.warn("SpeechRecognition error:", ev.error);
+      let msg = "خطای تشخیص گفتار";
+      if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+        msg = "دسترسی به میکروفون داده نشد. در تنظیمات مرورگر اجازه دهید.";
+      } else if (ev.error === "no-speech") {
+        msg = "صدایی شنیده نشد. دوباره امتحان کنید.";
+      } else if (ev.error === "network") {
+        msg = "برای تشخیص گفتار به اینترنت نیاز است.";
+      } else if (ev.error === "aborted") {
+        return; // عادی هنگام stop
+      }
+      GD.trStatus(msg, true);
+      GD.stopDictation();
+    };
+
+    recog.onend = () => {
+      // اگر هنوز فعال بود (مثلاً continuous قطع شده)، دوباره شروع نکنیم مگر کاربر بخواهد
+      if (GD._recogActive) {
+        // بعضی مرورگرها continuous را قطع می‌کنند؛ برای تجربه بهتر متوقف می‌کنیم
+        GD._recogActive = false;
+        const btn = GD.$("btn-tr-mic");
+        if (btn) {
+          btn.classList.remove("recording");
+          btn.textContent = "🎤";
+          btn.title = "دیکته با صدا — متن را بخوانید تا تایپ شود";
+        }
+        GD.afterDictationEnd();
+      }
+    };
+
+    try {
+      recog.start();
+    } catch (e) {
+      console.error(e);
+      GD.trStatus("نتوانست دیکته را شروع کند", true);
+      GD._recogActive = false;
+    }
+  };
+
+  // ==================================================================
+  // تمرین خواندن + مقایسه تلفظ (حالت شنیداری)
+  // ==================================================================
+  GD.SAMPLES = [
+    { id: "s1", level: "A1", title: "سلام و احوال‌پرسی", text: "Guten Tag! Wie geht es Ihnen? Mir geht es gut, danke. Und Ihnen?" },
+    { id: "s2", level: "A1", title: "خودم را معرفی می‌کنم", text: "Ich heiße Anna. Ich komme aus Deutschland. Ich wohne in Berlin und lerne Deutsch." },
+    { id: "s3", level: "A1", title: "در کافه", text: "Ich möchte einen Kaffee und ein Stück Kuchen, bitte. Was kostet das?" },
+    { id: "s4", level: "A2", title: "برنامه روزانه", text: "Ich stehe um sieben Uhr auf. Dann frühstücke ich und gehe zur Arbeit. Am Abend lese ich ein Buch." },
+    { id: "s5", level: "A2", title: "در فروشگاه", text: "Entschuldigung, wo finde ich die Milch? Die Milch ist im Kühlschrank. Vielen Dank für Ihre Hilfe!" },
+    { id: "s6", level: "A2", title: "آب و هوا", text: "Heute ist das Wetter schön. Die Sonne scheint und es ist warm. Morgen soll es regnen." },
+    { id: "s7", level: "B1", title: "سفر", text: "Letztes Jahr bin ich nach Österreich gefahren. Ich habe viele Berge gesehen und bin viel gewandert. Es war ein wunderschöner Urlaub." },
+    { id: "s8", level: "B1", title: "یادگیری زبان", text: "Ich lerne seit einem Jahr Deutsch. Am Anfang war es schwer, aber jetzt verstehe ich schon viel. Ich möchte bald B2 erreichen." },
+    { id: "s9", level: "B1", title: "در رستوران", text: "Könnten Sie mir bitte die Speisekarte bringen? Ich hätte gerne das Tagesgericht und ein Glas Wasser ohne Kohlensäure." },
+    { id: "s10", level: "B1", title: "نظر در مورد شهر", text: "Die Stadt ist sehr lebendig. Es gibt viele Cafés, Parks und Museen. Ich fühle mich hier sehr wohl und möchte länger bleiben." }
+  ];
+
+  GD._practiceTarget = "";
+
+  GD.fillSampleSelect = function () {
+    const sel = GD.$("tr-sample");
+    if (!sel) return;
+    // فقط یک بار پر شود
+    if (sel.options.length > 1) return;
+    for (const s of GD.SAMPLES) {
+      const opt = document.createElement("option");
+      opt.value = s.id;
+      opt.textContent = s.level + " · " + s.title;
+      sel.appendChild(opt);
+    }
+  };
+
+  GD.showSample = function (id) {
+    const box = GD.$("tr-sample-text");
+    const cmp = GD.$("tr-compare");
+    if (!box) return;
+    cmp && cmp.classList.add("hidden");
+    GD._practiceTarget = "";
+
+    if (!id) {
+      box.classList.add("hidden");
+      box.innerHTML = "";
+      return;
+    }
+    const s = GD.SAMPLES.find(x => x.id === id);
+    if (!s) return;
+
+    GD._practiceTarget = s.text;
+    // برای تمرین خواندن، جهت را به آلمانی→فارسی تنظیم کن
+    const dirSel = GD.$("tr-dir");
+    if (dirSel && dirSel.value !== "de|fa") {
+      dirSel.value = "de|fa";
+      dirSel.dispatchEvent(new Event("change"));
+    }
+    box.classList.remove("hidden");
+    box.innerHTML =
+      '<span class="sample-label">📖 این متن را بلند بخوانید (سپس 🎤 بزنید)</span>' +
+      '<div class="sample-body">' + GD.esc(s.text) + '</div>' +
+      '<div class="sample-actions">' +
+        '<button type="button" class="btn secondary" id="btn-sample-speak">🔊 بشنو</button>' +
+        '<button type="button" class="btn secondary" id="btn-sample-copy">کپی به کادر</button>' +
+        '<button type="button" class="btn" id="btn-sample-compare" style="display:none">مقایسه با دیکته</button>' +
+      '</div>';
+
+    // bind local buttons
+    const speakBtn = GD.$("btn-sample-speak");
+    if (speakBtn) speakBtn.onclick = () => GD.speak(s.text);
+    const copyBtn = GD.$("btn-sample-copy");
+    if (copyBtn) copyBtn.onclick = () => {
+      const ta = GD.$("tr-input");
+      if (ta) { ta.value = s.text; ta.focus(); }
+    };
+    const cmpBtn = GD.$("btn-sample-compare");
+    if (cmpBtn) {
+      cmpBtn.style.display = "none";
+      cmpBtn.onclick = () => GD.compareDictation();
+    }
+  };
+
+  // نرمال‌سازی برای مقایسه (حروف کوچک، حذف علائم اضافی)
+  GD.normalizeForCompare = function (t) {
+    return (t || "")
+      .toLowerCase()
+      .replace(/[.,!?;:„“"'\-–—()]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  };
+
+  // مقایسه ساده مبتنی بر کلمات (LCS-inspired highlight)
+  GD.compareDictation = function () {
+    const target = GD._practiceTarget;
+    const said = (GD.$("tr-input") && GD.$("tr-input").value || "").trim();
+    const box = GD.$("tr-compare");
+    if (!box) return;
+
+    if (!target) {
+      GD.trStatus("ابتدا یک متن نمونه انتخاب کنید", true);
+      return;
+    }
+    if (!said) {
+      GD.trStatus("هنوز چیزی دیکته نشده. با 🎤 بخوانید.", true);
+      return;
+    }
+
+    const tWords = GD.normalizeForCompare(target).split(" ").filter(Boolean);
+    const sWords = GD.normalizeForCompare(said).split(" ").filter(Boolean);
+
+    // الگوریتم ساده: برای هر کلمه هدف، نزدیک‌ترین تطابق در گفته‌شده
+    const used = new Set();
+    let matched = 0;
+    const targetHtml = [];
+    const saidHtml = [];
+
+    // ساخت نقشه کلمات گفته‌شده
+    const sMap = sWords.map((w, i) => ({ w, i }));
+
+    for (const tw of tWords) {
+      let found = -1;
+      for (let j = 0; j < sMap.length; j++) {
+        if (used.has(sMap[j].i)) continue;
+        if (sMap[j].w === tw) { found = j; break; }
+      }
+      if (found >= 0) {
+        matched++;
+        used.add(sMap[found].i);
+        targetHtml.push('<span class="ok">' + GD.esc(tw) + '</span>');
+      } else {
+        targetHtml.push('<span class="miss">' + GD.esc(tw) + '</span>');
+      }
+    }
+
+    for (let i = 0; i < sWords.length; i++) {
+      if (used.has(i)) {
+        saidHtml.push('<span class="ok">' + GD.esc(sWords[i]) + '</span>');
+      } else {
+        saidHtml.push('<span class="bad">' + GD.esc(sWords[i]) + '</span>');
+      }
+    }
+
+    const score = tWords.length ? Math.round((matched / tWords.length) * 100) : 0;
+    let scoreMsg = "";
+    if (score >= 90) scoreMsg = "عالی! تقریباً کامل.";
+    else if (score >= 70) scoreMsg = "خوب است، کمی تمرین بیشتر.";
+    else if (score >= 50) scoreMsg = "متوسط — دوباره با دقت بخوانید.";
+    else scoreMsg = "نیاز به تمرین بیشتر دارد.";
+
+    box.classList.remove("hidden");
+    box.innerHTML =
+      '<h4>مقایسه تلفظ / دیکته</h4>' +
+      '<div class="cmp-row"><div class="cmp-label">متن اصلی</div><div class="cmp-text">' + targetHtml.join(" ") + '</div></div>' +
+      '<div class="cmp-row"><div class="cmp-label">آنچه شما گفتید</div><div class="cmp-text">' + (saidHtml.length ? saidHtml.join(" ") : '<span class="bad">(خالی)</span>') + '</div></div>' +
+      '<div class="score">دقت تقریبی: <b>' + score + '٪</b> — ' + scoreMsg + '</div>' +
+      '<div class="hint" style="margin-top:8px;font-size:.75rem">سبز = درست · زرد = جاافتاده · قرمز خط‌خورده = اضافه یا اشتباه</div>';
+
+    // دکمه مقایسه را هم نشان بده
+    const cmpBtn = GD.$("btn-sample-compare");
+    if (cmpBtn) cmpBtn.style.display = "";
+  };
+
+  // بعد از پایان دیکته، اگر تمرین فعال بود، دکمه مقایسه را نشان بده و پیشنهاد مقایسه کن
+  GD.afterDictationEnd = function () {
+    const t = (GD.$("tr-input").value || "").trim();
+    if (t && GD._practiceTarget) {
+      GD.trStatus("متن دریافت شد. می‌توانید «مقایسه با دیکته» را بزنید یا ترجمه کنید.", false);
+      const cmpBtn = GD.$("btn-sample-compare");
+      if (cmpBtn) cmpBtn.style.display = "";
+      // اختیاری: مقایسه خودکار
+      // GD.compareDictation();
+    } else if (t) {
+      GD.trStatus("متن دریافت شد. می‌توانید «ترجمه و تحلیل» بزنید.", false);
+    } else {
+      GD.trStatus("دیکته تمام شد", false);
+    }
+  };
 
   // ==================================================================
   // کارت واژه و مودال
@@ -1858,6 +2195,8 @@ select,input[type=number]{background:#0f172a;border:1px solid #475569;color:#fff
   // ==================================================================
   // تعویض تب فعال
   GD.switchTab = function (tab) {
+    // اگر دیکته در تب متن فعال بود و تب عوض شد، متوقف کن
+    if (tab !== "text" && GD._recogActive) GD.stopDictation();
     document.querySelectorAll("#main-nav button")
       .forEach(b => { const on = b.dataset.tab === tab; b.classList.toggle("active", on); if (on && b.scrollIntoView) b.scrollIntoView({ inline: "center", block: "nearest" }); });
     for (const t of ["daily", "leitner", "text", "search", "verbs", "grammar", "ai", "settings"]) {
@@ -2015,8 +2354,18 @@ select,input[type=number]{background:#0f172a;border:1px solid #475569;color:#fff
       if (tk) GD.showTokenInfo(+tk.dataset.tok);
     });
     $("btn-tr-go").onclick = () => GD.runText();
-    $("btn-tr-clear").onclick = () => { $("tr-input").value = ""; $("tr-out").innerHTML = ""; $("tr-status").classList.add("hidden"); GD._res = null; };
+    $("btn-tr-clear").onclick = () => {
+      if (GD._recogActive) GD.stopDictation();
+      $("tr-input").value = "";
+      $("tr-out").innerHTML = "";
+      $("tr-status").classList.add("hidden");
+      GD._res = null;
+      const cmp = $("tr-compare");
+      if (cmp) { cmp.classList.add("hidden"); cmp.innerHTML = ""; }
+      // نمونه را پاک نکن — کاربر ممکن است دوباره بخواهد بخواند
+    };
     $("btn-tr-speak").onclick = () => { const t = $("tr-input").value.trim(); if (t) GD.speak(t.slice(0, 400)); };
+    $("btn-tr-mic").onclick = () => GD.startDictation();
     $("btn-tr-paste").onclick = () => {
       if (!navigator.clipboard || !navigator.clipboard.readText) { alert("مرورگر اجازهٔ Paste خودکار نمی‌دهد؛ متن را دستی جایگذاری کنید."); return; }
       navigator.clipboard.readText().then(t => { $("tr-input").value = t; }).catch(() => alert("دسترسی به کلیپ‌بورد داده نشد."));
@@ -2025,8 +2374,16 @@ select,input[type=number]{background:#0f172a;border:1px solid #475569;color:#fff
       const fa = e.target.value === "fa|de";
       const ta = $("tr-input");
       ta.style.direction = fa ? "rtl" : "ltr"; ta.style.textAlign = fa ? "right" : "left";
-      ta.placeholder = fa ? "متن فارسی را بنویسید…" : "متن آلمانی را بنویسید یا Paste کنید…";
+      ta.placeholder = fa ? "متن فارسی را بنویسید…" : "متن آلمانی را بنویسید، Paste کنید یا با میکروفون بخوانید…";
+      // اگر دیکته در حال اجراست، زبان را به‌روز کن و دوباره شروع کن
+      if (GD._recogActive) {
+        GD.stopDictation();
+        setTimeout(() => GD.startDictation(), 300);
+      }
     };
+    // تمرین خواندن
+    GD.fillSampleSelect();
+    $("tr-sample").onchange = e => GD.showSample(e.target.value);
     window.addEventListener("online", GD.updateNet);
     window.addEventListener("offline", GD.updateNet);
 
