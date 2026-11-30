@@ -685,10 +685,16 @@ select,input[type=number]{background:#0f172a;border:1px solid #475569;color:#fff
     }
   };
 
+  // تشخیص iOS / Safari (پشتیبانی ضعیف از continuous)
+  GD.isIOS = function () {
+    return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  };
+
   GD.startDictation = function () {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
-      alert("مرورگر شما از تشخیص گفتار پشتیبانی نمی‌کند.\nChrome یا Edge را امتحان کنید (با HTTPS یا localhost).");
+      alert("مرورگر شما از تشخیص گفتار پشتیبانی نمی‌کند.\nروی آیفون از Safari استفاده کنید و صفحه را با HTTPS باز کنید.\nروی اندروید Chrome بهتر کار می‌کند.");
       return;
     }
     if (GD._recogActive) {
@@ -699,17 +705,24 @@ select,input[type=number]{background:#0f172a;border:1px solid #475569;color:#fff
     // قطع TTS اگر در حال پخش است
     if (window.speechSynthesis) speechSynthesis.cancel();
 
+    const isIOS = GD.isIOS();
     const recog = new SR();
     GD._recog = recog;
     recog.lang = GD.getSpeechLang();
-    recog.continuous = true;
+    // روی iOS حالت continuous معمولاً فوراً قطع می‌شود → false
+    recog.continuous = !isIOS;
     recog.interimResults = true;
     recog.maxAlternatives = 1;
 
     let finalText = (GD.$("tr-input").value || "").replace(/\s+$/, "");
     if (finalText && !/[\s\n]$/.test(finalText)) finalText += " ";
 
+    // پرچم برای جلوگیری از race بین onstart / onend
+    let started = false;
+    let gotResult = false;
+
     recog.onstart = () => {
+      started = true;
       GD._recogActive = true;
       const btn = GD.$("btn-tr-mic");
       if (btn) {
@@ -717,10 +730,14 @@ select,input[type=number]{background:#0f172a;border:1px solid #475569;color:#fff
         btn.textContent = "⏹";
         btn.title = "توقف دیکته";
       }
-      GD.trStatus("در حال گوش دادن… متن را بلند بخوانید (دوباره بزنید برای توقف)", false);
+      const hint = isIOS
+        ? "در حال گوش دادن… جمله را بخوانید (روی آیفون بعد از هر جمله دوباره 🎤 بزنید)"
+        : "در حال گوش دادن… متن را بلند بخوانید (دوباره بزنید برای توقف)";
+      GD.trStatus(hint, false);
     };
 
     recog.onresult = (ev) => {
+      gotResult = true;
       let interim = "";
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
         const r = ev.results[i];
@@ -733,44 +750,76 @@ select,input[type=number]{background:#0f172a;border:1px solid #475569;color:#fff
       const ta = GD.$("tr-input");
       if (ta) {
         ta.value = (finalText + interim).trimStart();
-        // اسکرول به انتهای متن
         ta.scrollTop = ta.scrollHeight;
       }
     };
 
     recog.onerror = (ev) => {
       console.warn("SpeechRecognition error:", ev.error);
+      // روی iOS گاهی aborted یا no-speech بلافاصله می‌آید
+      if (ev.error === "aborted") return;
       let msg = "خطای تشخیص گفتار";
       if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
-        msg = "دسترسی به میکروفون داده نشد. در تنظیمات مرورگر اجازه دهید.";
+        msg = "دسترسی به میکروفون داده نشد.\nتنظیمات → Safari → میکروفون را برای این سایت روشن کنید.";
       } else if (ev.error === "no-speech") {
-        msg = "صدایی شنیده نشد. دوباره امتحان کنید.";
+        msg = isIOS
+          ? "صدایی شنیده نشد. دوباره 🎤 بزنید و واضح‌تر صحبت کنید."
+          : "صدایی شنیده نشد. دوباره امتحان کنید.";
       } else if (ev.error === "network") {
         msg = "برای تشخیص گفتار به اینترنت نیاز است.";
-      } else if (ev.error === "aborted") {
-        return; // عادی هنگام stop
+      } else if (ev.error === "audio-capture") {
+        msg = "میکروفون در دسترس نیست یا توسط برنامه دیگری استفاده می‌شود.";
       }
       GD.trStatus(msg, true);
-      GD.stopDictation();
+      GD._recogActive = false;
+      const btn = GD.$("btn-tr-mic");
+      if (btn) {
+        btn.classList.remove("recording");
+        btn.textContent = "🎤";
+        btn.title = "دیکته با صدا — متن را بخوانید تا تایپ شود";
+      }
     };
 
     recog.onend = () => {
-      // اگر هنوز فعال بود (مثلاً continuous قطع شده)، دوباره شروع نکنیم مگر کاربر بخواهد
-      if (GD._recogActive) {
-        // بعضی مرورگرها continuous را قطع می‌کنند؛ برای تجربه بهتر متوقف می‌کنیم
-        GD._recogActive = false;
-        const btn = GD.$("btn-tr-mic");
-        if (btn) {
-          btn.classList.remove("recording");
-          btn.textContent = "🎤";
-          btn.title = "دیکته با صدا — متن را بخوانید تا تایپ شود";
-        }
+      // اگر هنوز «می‌خواهیم» فعال باشد و روی iOS نتیجه گرفته‌ایم، متوقف می‌شویم
+      // (continuous روی iOS عملاً کار نمی‌کند)
+      if (!GD._recogActive) return;
+
+      GD._recogActive = false;
+      const btn = GD.$("btn-tr-mic");
+      if (btn) {
+        btn.classList.remove("recording");
+        btn.textContent = "🎤";
+        btn.title = "دیکته با صدا — متن را بخوانید تا تایپ شود";
+      }
+
+      if (gotResult) {
         GD.afterDictationEnd();
+      } else if (started) {
+        // شروع شده ولی نتیجه‌ای نیامده (معمولاً روی iOS)
+        GD.trStatus(
+          isIOS
+            ? "دیکته تمام شد. اگر متن نیامد، دوباره 🎤 بزنید و واضح‌تر بخوانید."
+            : "دیکته تمام شد",
+          false
+        );
       }
     };
 
     try {
-      recog.start();
+      // روی بعضی نسخه‌های iOS باید کمی تأخیر کوتاه بعد از gesture باشد
+      if (isIOS) {
+        setTimeout(() => {
+          try { recog.start(); }
+          catch (e) {
+            console.error(e);
+            GD.trStatus("نتوانست دیکته را شروع کند. صفحه را رفرش کنید یا Safari را دوباره باز کنید.", true);
+            GD._recogActive = false;
+          }
+        }, 50);
+      } else {
+        recog.start();
+      }
     } catch (e) {
       console.error(e);
       GD.trStatus("نتوانست دیکته را شروع کند", true);
