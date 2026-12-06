@@ -27,6 +27,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="author" content="German Daily" />
   <title>German Daily</title>
+  <script src="./js/i18n.js"></script>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <style>
@@ -39,6 +40,8 @@
 
 /* ===== حساب کاربری و نصب PWA ===== */
 .header-actions{display:flex;align-items:center;gap:7px}
+#ui-lang{appearance:none;-webkit-appearance:none;max-width:92px;text-align:center;font-family:inherit}
+#ui-lang option{color:#0f172a;background:#fff}
 .account-panel{position:fixed;inset:0;background:rgba(2,6,23,.78);z-index:200;display:flex;align-items:center;justify-content:center;padding:18px}
 .account-card{width:100%;max-width:420px;background:#1e293b;border:1px solid #475569;border-radius:18px;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.4)}
 .account-card h2{font-size:1.1rem;margin-bottom:8px}
@@ -201,6 +204,7 @@ select,input[type=number]{background:#0f172a;border:1px solid #475569;color:#fff
       <h1>🇩🇪 German Daily</h1>
       <div class="header-actions">
         <div class="badge" id="day-info">—</div>
+        <select class="header-action i18n-skip" id="ui-lang" aria-label="Sprache / زبان" title="Sprache / زبان"><option value="fa">فارسی</option><option value="de">Deutsch</option></select>
         <button class="header-action" id="pwa-install" type="button" hidden>＋ نصب</button>
         <button class="header-action" id="account-open" type="button">ورود</button>
       </div>
@@ -680,7 +684,7 @@ select,input[type=number]{background:#0f172a;border:1px solid #475569;color:#fff
       setTimeout(() => {
         // فقط اگر onend هنوز آن را صدا نزده باشد
         const st = GD.$("tr-status");
-        if (st && (!st.textContent || st.textContent.indexOf("دریافت") < 0)) {
+        if (st && (!st.textContent || st.textContent.indexOf("دریافت") < 0 && st.textContent.indexOf("empfangen") < 0)) {
           GD.afterDictationEnd();
         }
       }, 200);
@@ -1270,7 +1274,7 @@ select,input[type=number]{background:#0f172a;border:1px solid #475569;color:#fff
       if (!items.length) continue;
       html += `<h3 style="margin:14px 0 6px;color:var(--accent)">${level}</h3>`;
       for (const g of items) {
-        html += `<div class="grammar-item" data-gram="${g.id}"><div><div style="font-weight:600">${esc(g.title_fa || g.title)}</div><div style="font-size:.78rem;color:var(--muted);direction:ltr;text-align:right">${esc(g.title)}</div></div><span class="level">${g.level}</span></div>`;
+        html += `<div class="grammar-item" data-gram="${g.id}"><div><div style="font-weight:600">${esc(window.GD_UIDE ? g.title : (g.title_fa || g.title))}</div><div style="font-size:.78rem;color:var(--muted);direction:ltr;text-align:right">${window.GD_UIDE ? "" : esc(g.title)}</div></div><span class="level">${g.level}</span></div>`;
       }
     }
     box.innerHTML = html || `<div class="empty">درسی یافت نشد</div>`;
@@ -1301,7 +1305,7 @@ select,input[type=number]{background:#0f172a;border:1px solid #475569;color:#fff
       });
     }
     h += `<button class="btn ai" style="width:100%;margin-top:14px" data-expand-gram="${g.id}">✨ تقویت این درس با هوش مصنوعی</button>`;
-    GD.openModal(g.title_fa || g.title, h);
+    GD.openModal(window.GD_UIDE ? g.title : (g.title_fa || g.title), h);
   };
 
   // پاسخ دادن به آزمون‌های گرامر (تفویض رویداد روی بدنه‌ی مودال)
@@ -2285,7 +2289,7 @@ select,input[type=number]{background:#0f172a;border:1px solid #475569;color:#fff
     h += `<div class="card"><h3 class="tr-h">گرامرهای این متن</h3>`;
     if (res.grammar.length) {
       for (const g of res.grammar) {
-        h += `<div class="grammar-item" data-gram="${esc(g.id)}"><div><div style="font-weight:600">${esc(g.title_fa || g.title)}</div><div style="font-size:.76rem;color:var(--muted);direction:ltr;text-align:right">${esc(g.notes.join("  |  "))}</div></div><span class="level">${esc(g.level)}</span></div>`;
+        h += `<div class="grammar-item" data-gram="${esc(g.id)}"><div><div style="font-weight:600">${esc(window.GD_UIDE ? g.title : (g.title_fa || g.title))}</div><div style="font-size:.76rem;color:var(--muted);direction:ltr;text-align:right">${esc(g.notes.join("  |  "))}</div></div><span class="level">${esc(g.level)}</span></div>`;
       }
     } else h += `<div class="hint">قاعدهٔ گرامری مشخصی تشخیص داده نشد.</div>`;
     h += `</div>`;
@@ -2312,7 +2316,7 @@ select,input[type=number]{background:#0f172a;border:1px solid #475569;color:#fff
       const es = (an.nounsSg.has(t.l) && t.cap) ? [an.nounsSg.get(t.l)] : (an.lex.get(t.l) || []);
       for (const e of es.slice(0, 2)) if (!seen.has(e)) { seen.add(e); h += `<button class="btn secondary" data-word="${esc(e.g)}">جزئیات: ${esc(e.g)}</button>`; }
     }
-    for (const g of res.grammar) if (g.tokens.includes(i)) h += `<button class="btn ai" data-gram="${esc(g.id)}">📖 ${esc(g.title_fa || g.title)}</button>`;
+    for (const g of res.grammar) if (g.tokens.includes(i)) h += `<button class="btn ai" data-gram="${esc(g.id)}">📖 ${esc(window.GD_UIDE ? g.title : (g.title_fa || g.title))}</button>`;
     h += `</div>`;
     const box = GD.$("tr-info");
     box.innerHTML = h;
