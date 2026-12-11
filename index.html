@@ -370,13 +370,24 @@ select,input[type=number]{background:#0f172a;border:1px solid #475569;color:#fff
       <p id="account-summary" class="hint">برای همگام‌سازی پیشرفت بین دستگاه‌ها وارد شوید. استفاده آفلاین و مهمان همچنان فعال است.</p>
       <div id="account-form">
         <input id="auth-email" type="email" autocomplete="email" placeholder="ایمیل" />
-        <input id="auth-password" type="password" autocomplete="current-password" placeholder="رمز عبور (حداقل ۶ کاراکتر)" />
+        <input id="auth-password" type="password" dir="ltr" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="رمز عبور (حداقل ۶ کاراکتر)" />
+        <label style="display:flex;gap:6px;align-items:center;font-size:.8rem;color:#94a3b8;margin:2px 0 6px"><input id="auth-show" type="checkbox" style="width:auto;margin:0" /> نمایش رمز</label>
         <div class="account-actions">
           <button class="btn" id="auth-signin" type="button">ورود با ایمیل</button>
           <button class="btn secondary" id="auth-signup" type="button">ثبت‌نام</button>
         </div>
         <button class="btn secondary" id="auth-google" type="button" style="width:100%;margin-top:8px">ادامه با Google</button>
         <button class="btn secondary" id="auth-reset" type="button" style="width:100%;margin-top:8px">بازیابی رمز عبور</button>
+      </div>
+      <div id="auth-otp-box" class="hidden">
+        <p class="hint" id="auth-otp-hint">کد ۶ رقمی ارسال‌شده به ایمیل را اینجا وارد کنید (بدون نیاز به باز کردن لینک).</p>
+        <input id="auth-otp" type="text" dir="ltr" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="کد ایمیل" />
+        <button class="btn" id="auth-otp-ok" type="button" style="width:100%;margin-top:6px">تأیید کد</button>
+      </div>
+      <div id="auth-newpass-box" class="hidden">
+        <p class="hint">رمز عبور جدید را وارد کنید.</p>
+        <input id="auth-newpass" type="password" dir="ltr" autocomplete="new-password" placeholder="رمز جدید (حداقل ۶ کاراکتر)" />
+        <button class="btn" id="auth-newpass-ok" type="button" style="width:100%;margin-top:6px">ثبت رمز جدید</button>
       </div>
       <div id="account-signed" class="hidden">
         <div id="account-user" class="hint"></div>
@@ -1220,6 +1231,7 @@ select,input[type=number]{background:#0f172a;border:1px solid #475569;color:#fff
       const w = S.words[i];
       if ((w.g && w.g.toLowerCase().includes(qLow)) ||   // کلمه آلمانی
           (w.pl && w.pl.length > 2 && w.pl.toLowerCase().includes(qLow)) ||   // شکل جمع
+          (w.f && w.f.toLowerCase().includes(qLow)) ||   // شکل‌های فعل (ging, gegangen, ...)
           (w.p && w.p.includes(q)) ||                    // ترجمه فارسی
           (w.ed && w.ed.toLowerCase().includes(qLow)))   // جمله مثال
         results.push(w);
@@ -1235,7 +1247,7 @@ select,input[type=number]{background:#0f172a;border:1px solid #475569;color:#fff
     hint.classList.add("hidden");
     let html = "";
     for (const w of results) {
-      html += `<div class="result-item" data-word="${esc(w.g)}"><div class="g">${esc(w.g)}${w.f ? ' <span class="tag">فعل</span>' : ""}${w._custom ? ' <span class="tag ai-tag">AI</span>' : ""}</div><div class="p">${esc(w.p)}</div></div>`;
+      html += `<div class="result-item" ${w.kp ? `data-conj="${esc(w.g)}"` : `data-word="${esc(w.g)}"`}><div class="g">${esc(w.g)}${w.f ? ' <span class="tag">فعل</span>' : ""}${w._custom ? ' <span class="tag ai-tag">AI</span>' : ""}</div><div class="p">${esc(w.p)}</div></div>`;
     }
     box.innerHTML = html;
   };
@@ -2523,6 +2535,13 @@ select,input[type=number]{background:#0f172a;border:1px solid #475569;color:#fff
     // --- مودال ---
     $("modal-close").onclick = GD.closeModal;
     $("modal").addEventListener("click", e => { if (e.target.id === "modal") GD.closeModal(); });
+    // دکمه‌های داخل مودال (صرف کامل فعل / جزئیات واژه) — مودال بیرون از #content است
+    $("modal-body").addEventListener("click", e => {
+      const conj = e.target.closest("[data-conj]");
+      if (conj) { GD.showFullConj(conj.dataset.conj); return; }
+      const word = e.target.closest("[data-word]");
+      if (word) { GD.showWordDetail(word.dataset.word); return; }
+    });
 
     // --- تنظیمات ---
     $("per-day").onchange = e => {

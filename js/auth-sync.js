@@ -24,6 +24,23 @@
     updated_at: new Date().toISOString()
   });
 
+  // ارقام فارسی/عربی → لاتین (رمز ۶ رقمی با کیبورد فارسی)
+  const normDigits = str => String(str || "")
+    .replace(/[\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) - 0x06F0))
+    .replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660));
+  // آدرس بازگشت: همین صفحه بدون query/hash (برای نسخهٔ نصبی و مرورگر)
+  const redirectUrl = () => location.origin + location.pathname;
+  let otpMode = null;   // "signup" | "recovery"
+  const show = (id, on) => $(id)?.classList.toggle("hidden", !on);
+  function showOtp(mode, hint) {
+    otpMode = mode;
+    show("auth-otp-box", true);
+    if (hint && $("auth-otp-hint")) $("auth-otp-hint").textContent = hint;
+  }
+  function showNewPass() {
+    show("auth-otp-box", false); show("account-form", false); show("auth-newpass-box", true);
+  }
+
   function mergeObjects(local, cloud) {
     // Cloud scalar preferences win on a newly signed-in device; learning maps are merged.
     const merged = { ...(local || {}), ...(cloud || {}) };
@@ -110,25 +127,36 @@
 
   async function runAuth(action) {
     if (!configured || !client) { status("ابتدا URL و anon key پروژه Supabase را در js/supabase-config.js تنظیم کنید.", true); return; }
-    const email = $("auth-email").value.trim();
-    const password = $("auth-password").value;
+    const email = normDigits($("auth-email").value).trim();
+    const rawPassword = $("auth-password").value;
+    const password = normDigits(rawPassword);
     try {
       status("در حال اتصال…");
       let result;
       if (action === "signin") {
         result = await client.auth.signInWithPassword({ email, password });
+        // حساب‌های قدیمی که با ارقام فارسی ساخته شده‌اند
+        if (result?.error && rawPassword !== password) {
+          const alt = await client.auth.signInWithPassword({ email, password: rawPassword });
+          if (!alt.error) result = alt;
+        }
       } else if (action === "signup") {
         if (password.length < 6) throw new Error("رمز عبور باید حداقل ۶ کاراکتر باشد.");
-        result = await client.auth.signUp({ email, password, options: { emailRedirectTo: location.href.split("#")[0] } });
+        result = await client.auth.signUp({ email, password, options: { emailRedirectTo: redirectUrl() } });
       } else if (action === "google") {
-        result = await client.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.href.split("#")[0] } });
+        result = await client.auth.signInWithOAuth({ provider: "google", options: { redirectTo: redirectUrl() } });
       } else if (action === "reset") {
         if (!email) throw new Error("ابتدا ایمیل خود را وارد کنید.");
-        result = await client.auth.resetPasswordForEmail(email, { redirectTo: location.href.split("#")[0] });
-        status("لینک بازیابی رمز عبور برای ایمیل شما ارسال شد."); return;
+        result = await client.auth.resetPasswordForEmail(email, { redirectTo: redirectUrl() });
+        if (result?.error) throw result.error;
+        showOtp("recovery", "ایمیل بازیابی ارسال شد. اگر کد ۶ رقمی دارد آن را اینجا وارد کنید؛ در غیر این صورت لینک را در همین مرورگر باز کنید.");
+        status("ایمیل بازیابی ارسال شد."); return;
       }
       if (result?.error) throw result.error;
-      if (action === "signup" && !result.data?.session) status("ثبت‌نام انجام شد. اگر تأیید ایمیل فعال است، صندوق ایمیل خود را بررسی کنید.");
+      if (action === "signup" && !result.data?.session) {
+        showOtp("signup", "کد ۶ رقمی ارسال‌شده به ایمیل را وارد کنید (یا لینک را در همین مرورگر باز کنید).");
+        status("ثبت‌نام انجام شد. ایمیل خود را بررسی کنید.");
+      }
       else status("ورود با موفقیت انجام شد.");
     } catch (e) { status(e.message || "خطا در ورود به حساب.", true); }
   }
@@ -142,6 +170,34 @@
     $("auth-google")?.addEventListener("click", () => runAuth("google"));
     $("auth-reset")?.addEventListener("click", () => runAuth("reset"));
     $("auth-sync")?.addEventListener("click", () => pushCloud());
+    $("auth-show")?.addEventListener("change", e => { $("auth-password").type = e.target.checked ? "text" : "password"; });
+    $("auth-otp-ok")?.addEventListener("click", async () => {
+      if (!client) return;
+      const email = normDigits($("auth-email").value).trim();
+      const token = normDigits($("auth-otp").value).replace(/\s+/g, "");
+      if (!email || !token) { status("ایمیل و کد را وارد کنید.", true); return; }
+      try {
+        status("در حال بررسی کد…");
+        const { error } = await client.auth.verifyOtp({ email, token, type: otpMode === "recovery" ? "recovery" : "signup" });
+        if (error) throw error;
+        show("auth-otp-box", false);
+        if (otpMode === "recovery") { showNewPass(); status("کد تأیید شد؛ رمز جدید را وارد کنید."); }
+        else status("حساب تأیید شد و وارد شدید.");
+        $("auth-otp").value = "";
+      } catch (e) { status(e.message || "کد نامعتبر یا منقضی شده است.", true); }
+    });
+    $("auth-newpass-ok")?.addEventListener("click", async () => {
+      if (!client) return;
+      const pw = normDigits($("auth-newpass").value);
+      if (pw.length < 6) { status("رمز عبور باید حداقل ۶ کاراکتر باشد.", true); return; }
+      try {
+        const { error } = await client.auth.updateUser({ password: pw });
+        if (error) throw error;
+        show("auth-newpass-box", false); $("auth-newpass").value = "";
+        renderSession(currentUser);
+        status("رمز عبور جدید ثبت شد.");
+      } catch (e) { status(e.message || "ثبت رمز ناموفق بود.", true); }
+    });
     $("auth-signout")?.addEventListener("click", async () => {
       if (client) { const { error } = await client.auth.signOut(); if (error) status(error.message, true); else status("از حساب خارج شدید."); }
     });
@@ -168,6 +224,7 @@
     client.auth.onAuthStateChange((event, session) => {
       const user = session?.user || null;
       renderSession(user);
+      if (event === "PASSWORD_RECOVERY") { showAccount(); showNewPass(); status("رمز عبور جدید را وارد کنید."); }
       if (user && (event === "SIGNED_IN" || event === "INITIAL_SESSION")) setTimeout(() => pullCloud(), 0);
     });
     window.addEventListener("online", () => { if (currentUser) pushCloud(); });
